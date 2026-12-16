@@ -228,6 +228,31 @@ function topBar(title, right = '') {
     <div class="title">${esc(title)}</div>${right}</div>`;
 }
 
+/* ----- Watch with Wife suggestion (your rules) ----- */
+const WIFE_RULES = {
+  // heavy nudity / sex / bloody gore -> No
+  content: /\b(nudity|nude|sex scene|explicit sex|softcore|erotic|erotica|orgy|gore|gory|splatter|body horror|dismember\w*|cannibal\w*|torture|graphic violence|extreme violence|gruesome|bloodbath|decapitation)\b/,
+  // slow pace -> No
+  slow: /\b(slow burn|slow-burn|slow cinema|slow paced|slow-paced|meditative|contemplative|minimalis\w*|art ?house|experimental film)\b/,
+  // feel-good -> Yes
+  feelGood: /\b(feel-?good|heartwarming|uplifting|wholesome|lighthearted|light-hearted|inspirational)\b/,
+};
+function suggestWife(d) {
+  const meta = d.meta || {};
+  const kw = (meta.keywords || []).join(' | ');
+  const genres = (d.genres || []).map(g => String(g).toLowerCase());
+  const hit = re => { const m = kw.match(re); return m && m[0]; };
+  let w;
+  if (meta.certification === 'NC-17') return { wife: 'No', why: 'Rated NC-17' };
+  if ((w = hit(WIFE_RULES.content))) return { wife: 'No', why: `Content: ${w}` };
+  if ((w = hit(WIFE_RULES.slow))) return { wife: 'No', why: `Slow pace: ${w}` };
+  if (genres.includes('comedy')) return { wife: 'Yes', why: 'Comedy' };
+  if (genres.includes('family') || genres.includes('animation')) return { wife: 'Yes', why: 'Feel-good / family' };
+  if ((w = hit(WIFE_RULES.feelGood))) return { wife: 'Yes', why: `Feel-good: ${w}` };
+  if (meta.budget >= 100e6 || meta.revenue >= 400e6 || meta.voteCount >= 10000) return { wife: 'Yes', why: 'Blockbuster' };
+  return { wife: 'Maybe', why: meta.keywords ? 'Not clear from TMDb' : 'Pick manually' };
+}
+
 /* ----- editor (add / review / edit) ----- */
 function blankDraft() {
   return { id: '', tmdbId: null, imdbId: '', title: '', year: null, imdbRating: null, imdbUrl: '', popcornmeter: null,
@@ -250,7 +275,8 @@ function viewEditor(mode) {
     <div class="row2">${f('imdbRating', 'IMDb', 'num')}${f('popcornmeter', 'Popcornmeter', 'num')}</div>
     ${f('language', 'Language')}
     <div class="field"><label>Watch with Wife</label><div class="seg" id="wifeSeg">
-      ${['Yes', 'Maybe', 'No'].map(v => `<button type="button" class="${d.wife === v ? 'on' : ''}" data-setwife="${v}">${v}</button>`).join('')}</div></div>
+      ${['Yes', 'Maybe', 'No'].map(v => `<button type="button" class="${d.wife === v ? 'on' : ''}" data-setwife="${v}">${v}</button>`).join('')}</div>
+      ${d._wifeWhy ? `<div class="small" style="margin:6px 4px 0">Suggested: ${esc(d._wifeWhy)}</div>` : ''}</div>
     ${f('genres', 'Genres', 'text', 'Drama, Thriller')}
     <div class="field"><label for="f_storyline">Brief Storyline</label><textarea id="f_storyline" data-k="storyline">${esc(d.storyline)}</textarea></div>
     ${f('imdbUrl', 'IMDb URL', 'url')}${f('rtUrl', 'Rotten Tomatoes URL', 'url')}
@@ -476,7 +502,8 @@ async function saveDraft(mode) {
   if (errs.length) { errBox.innerHTML = `<div class="notice err">${errs.map(esc).join('<br>')}</div>`; window.scrollTo(0, 0); return; }
   const btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
-    const j = await api('save', { movie: d });
+    const movie = Object.assign({}, d); delete movie.meta; delete movie._wifeWhy; delete movie._mode;
+    const j = await api('save', { movie });
     const i = S.movies.findIndex(m => m.id === j.movie.id);
     if (i >= 0) S.movies[i] = j.movie; else S.movies.push(j.movie);
     save(); S.draft = null; toast(mode === 'edit' ? 'Changes saved' : `Added “${j.movie.title}”`);
@@ -513,7 +540,11 @@ async function render() {
     case 'review':
       if (!S.draft || S.draft._mode !== 'review' || String(S.draft.tmdbId) !== r.arg) {
         S.draft = null; viewEditor('review');
-        try { S.draft = Object.assign((await api('lookup', { tmdbId: r.arg })).draft, { _mode: 'review' }); }
+        try {
+          const dr = (await api('lookup', { tmdbId: r.arg })).draft;
+          const sug = suggestWife(dr);
+          S.draft = Object.assign(dr, { wife: sug.wife, _wifeWhy: sug.why, _mode: 'review' });
+        }
         catch (e) { toast('Lookup failed: ' + e.message); S.draft = Object.assign(blankDraft(), { tmdbId: Number(r.arg), _mode: 'review' }); }
         if (route().name !== 'review') return;
       }
