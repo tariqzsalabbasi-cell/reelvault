@@ -26,6 +26,9 @@ a { color: inherit; }
 .search input { width: 100%; padding: 12px 44px 12px 44px; border-radius: 28px; border: 0;
   background: var(--surface2); outline: none; font-size: 16px; }
 .search input::placeholder { color: var(--muted); }
+/* hide the browser's own clear button – the app has its own X */
+.search input::-webkit-search-cancel-button, .search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.search input::-ms-clear { display: none; }
 .search .lead { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); display: grid; }
 .search .lead svg { width: 22px; height: 22px; fill: currentColor; }
 .search .clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
