@@ -30,7 +30,7 @@ const S = {
   syncing: false,
   query: '',
   tab: LS.get('rv_tab', 'ALL'),
-  wife: LS.get('rv_wife', 'ALL'),
+  wife: (() => { const v = LS.get('rv_wife', []); return Array.isArray(v) ? v.filter(x => ['Yes', 'Maybe', 'No'].includes(x)) : (['Yes', 'Maybe', 'No'].includes(v) ? [v] : []); })(), // empty = any
   sort: LS.get('rv_sort', 'TITLE_ASC'),
   scroll: 0,
   addQuery: '',
@@ -143,7 +143,7 @@ function visibleMovies() {
   const q = fold(S.query.trim());
   return sortMovies(S.movies.filter(m =>
     (S.tab === 'ALL' || (S.tab === 'WATCHED' ? m.watched : !m.watched)) &&
-    (S.wife === 'ALL' || m.wife === S.wife) &&
+    (!S.wife.length || S.wife.includes(m.wife)) &&
     matches(m, q)));
 }
 
@@ -174,7 +174,7 @@ function viewLibrary() {
     <button class="tab ${S.tab === 'UNWATCHED' ? 'on' : ''}" data-tab="UNWATCHED">Unseen [${all.length - w}]</button>
     <button class="tab ${S.tab === 'ALL' ? 'on' : ''}" data-tab="ALL">All [${all.length}]</button></div>
   <div class="chips"><span class="label">With wife:</span>
-    ${['ALL', 'Yes', 'Maybe', 'No'].map(v => `<button class="chip ${S.wife === v ? 'on' : ''}" data-wife="${v}">${v === 'ALL' ? 'Any' : v}</button>`).join('')}</div>
+    ${['ALL', 'Yes', 'Maybe', 'No'].map(v => `<button class="chip ${(v === 'ALL' ? !S.wife.length : S.wife.includes(v)) ? 'on' : ''}" data-wife="${v}" aria-pressed="${v === 'ALL' ? !S.wife.length : S.wife.includes(v)}">${v === 'ALL' ? 'Any' : v}</button>`).join('')}</div>
   <div class="sortline"><span id="count">${list.length} title${list.length === 1 ? '' : 's'}</span>
     <button data-act="sort">${I.sort}${esc(SORTS[S.sort])}</button></div>
   <div class="list" id="list">${!S.loaded && !all.length ? '<div class="spinner"></div>' : ''}
@@ -579,7 +579,13 @@ app.addEventListener('click', async e => {
   if (t.dataset.watch) { e.stopPropagation(); return toggleWatched(t.dataset.watch); }
   if (t.dataset.open) { if (route().name === 'library') S.scroll = window.scrollY; S.navDepth++; return go('#/movie/' + encodeURIComponent(t.dataset.open)); }
   if (t.dataset.tab) { S.tab = t.dataset.tab; LS.set('rv_tab', S.tab); S.scroll = 0; return render(); }
-  if (t.dataset.wife) { S.wife = t.dataset.wife; LS.set('rv_wife', S.wife); S.scroll = 0; return render(); }
+  if (t.dataset.wife) {
+    const v = t.dataset.wife;
+    if (v === 'ALL') S.wife = [];
+    else S.wife = S.wife.includes(v) ? S.wife.filter(x => x !== v) : S.wife.concat(v);
+    if (S.wife.length === 3) S.wife = []; // all three = Any
+    LS.set('rv_wife', S.wife); S.scroll = 0; return render();
+  }
   if (t.dataset.review) { S.navDepth++; return go('#/review/' + t.dataset.review); }
   if (t.dataset.setwife) {
     S.draft.wife = t.dataset.setwife;
