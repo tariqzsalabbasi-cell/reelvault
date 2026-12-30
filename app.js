@@ -266,6 +266,9 @@ function topBar(title, right = '') {
 const WIFE_RULES = {
   // heavy nudity / sex / bloody gore -> No
   content: /\b(nudity|nude|sex scene|explicit sex|softcore|erotic|erotica|orgy|gore|gory|splatter|body horror|dismember\w*|cannibal\w*|torture|graphic violence|extreme violence|gruesome|bloodbath|decapitation)\b/,
+  // plain "sex" and "blood" -> No, once harmless phrases such as "same-sex" or "blood brothers" are taken out
+  sexBlood: /\b(sex|blood|bloody|bloodshed)\b/,
+  harmless: /\b(same|opposite)[- ]sex\b|\bsex[- ]education\b|\bbad blood\b|\bblood[- ](brother|sister|relative|relation|tie|type|test|donation|donor)s?\b/g,
   // slow pace -> No
   slow: /\b(slow burn|slow-burn|slow cinema|slow paced|slow-paced|meditative|contemplative|minimalis\w*|art ?house|experimental film)\b/,
   // feel-good -> Yes
@@ -273,18 +276,27 @@ const WIFE_RULES = {
 };
 function suggestWife(d) {
   const meta = d.meta || {};
-  const kw = (meta.keywords || []).join(' | ');
+  const kw = (meta.keywords || []).concat(d.storyline && !meta.keywords ? d.storyline : []).join(' | ').toLowerCase().replace(WIFE_RULES.harmless, '');
   const genres = (d.genres || []).map(g => String(g).toLowerCase());
   const hit = re => { const m = kw.match(re); return m && m[0]; };
   let w;
   if (meta.certification === 'NC-17') return { wife: 'No', why: 'Rated NC-17' };
   if ((w = hit(WIFE_RULES.content))) return { wife: 'No', why: `Content: ${w}` };
+  if ((w = hit(WIFE_RULES.sexBlood))) return { wife: 'No', why: `Content: ${w}` };
   if ((w = hit(WIFE_RULES.slow))) return { wife: 'No', why: `Slow pace: ${w}` };
   if (genres.includes('comedy')) return { wife: 'Yes', why: 'Comedy' };
   if (genres.includes('family') || genres.includes('animation')) return { wife: 'Yes', why: 'Feel-good / family' };
   if ((w = hit(WIFE_RULES.feelGood))) return { wife: 'Yes', why: `Feel-good: ${w}` };
   if (meta.budget >= 100e6 || meta.revenue >= 400e6 || meta.voteCount >= 10000) return { wife: 'Yes', why: 'Blockbuster' };
   return { wife: 'Maybe', why: meta.keywords ? 'Not clear from TMDb' : 'Pick manually' };
+}
+// movies typed in by hand: suggest from the genres and storyline as they are filled in, until a choice is tapped
+function suggestFromForm() {
+  if (!S.draft || !S.draft._autoWife) return;
+  const sug = suggestWife({ genres: $('#f_genres').value.split(/[,;/|]/).map(g => g.trim()).filter(Boolean), storyline: $('#f_storyline').value });
+  S.draft.wife = sug.wife;
+  document.querySelectorAll('#wifeSeg button').forEach(b => b.classList.toggle('on', b.dataset.setwife === sug.wife));
+  $('#wifeWhy').textContent = sug.wife === 'Maybe' ? '' : `Suggested: ${sug.why}`;
 }
 
 /* ----- editor (add / review / edit) ----- */
@@ -310,7 +322,7 @@ function viewEditor(mode) {
     ${f('language', 'Language')}
     <div class="field"><label>Watch with Wife</label><div class="seg" id="wifeSeg">
       ${['Yes', 'Maybe', 'No'].map(v => `<button type="button" class="${d.wife === v ? 'on' : ''}" data-setwife="${v}">${v}</button>`).join('')}</div>
-      ${d._wifeWhy ? `<div class="small" style="margin:6px 4px 0">Suggested: ${esc(d._wifeWhy)}</div>` : ''}</div>
+      <div class="small" id="wifeWhy" style="margin:6px 4px 0">${d._wifeWhy ? `Suggested: ${esc(d._wifeWhy)}` : ''}</div></div>
     ${f('genres', 'Genres', 'text', 'Drama, Thriller')}
     <div class="field"><label for="f_storyline">Brief Storyline</label><textarea id="f_storyline" data-k="storyline">${esc(d.storyline)}</textarea></div>
     ${f('imdbUrl', 'IMDb URL', 'url')}${f('rtUrl', 'Rotten Tomatoes URL', 'url')}
@@ -318,6 +330,7 @@ function viewEditor(mode) {
     <label class="checkline"><input type="checkbox" id="f_watched" ${d.watched ? 'checked' : ''}>Mark this title as already watched</label>
     <button class="btn primary" id="saveBtn" data-act="saveDraft" data-mode="${mode}">${btn[mode]}</button>
   </div>`;
+  if (d._autoWife) ['#f_genres', '#f_storyline'].forEach(id => $(id).addEventListener('input', suggestFromForm));
 }
 function val(v) { return Array.isArray(v) ? v.join(', ') : (v === null || v === undefined ? '' : v); }
 function readEditor() {
@@ -365,15 +378,11 @@ async function doSearch() {
 
 function viewSettings() {
   const st = S.status || {};
-  const last = st.lastBackupTime ? `${new Date(st.lastBackupTime).toLocaleString()} (${st.lastBackupCount} titles)` : 'Never';
   app.innerHTML = topBar('Settings') + `<div class="cards">
     <div class="scard"><h3>Data</h3>
       <div class="status"><span>Library</span><span>${S.movies.length} titles · Google Sheets</span></div>
-      <div class="status"><span>Last backup</span><span>${esc(last)}</span></div>
       <button class="btn" data-act="pickCsv">Import CSV</button>
       <button class="btn" data-act="export">Export CSV</button>
-      <button class="btn" data-act="backup">Back Up to Drive Now</button>
-      <div class="small">A daily CSV backup (MovieLibrary_Backup.csv and MovieLibrary_Previous.csv) is saved to the “ReelVault Backups” folder in your Google Drive.</div>
       <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" class="hidden"></div>
     <div class="scard"><h3>Online movie lookup</h3>
       <div class="status"><span>TMDb</span><span>${st.tmdb ? 'Configured' : 'Not configured'}</span></div>
@@ -482,7 +491,7 @@ function exportCsv() {
     m.language, m.wife, (m.genres || []).join('; '), m.storyline, m.poster, m.trailer, m.watched ? 'Yes' : 'No', m.tmdbId, m.imdbId].map(cell).join(',')));
   const blob = new Blob([lines.join('\n') + '\n'], { type: 'text/csv' });
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = 'movie-library-backup.csv';
+  a.href = URL.createObjectURL(blob); a.download = 'movie-library.csv';
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   toast(`Exported ${S.movies.length} titles`);
@@ -536,7 +545,7 @@ async function saveDraft(mode) {
   if (errs.length) { errBox.innerHTML = `<div class="notice err">${errs.map(esc).join('<br>')}</div>`; window.scrollTo(0, 0); return; }
   const btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
-    const movie = Object.assign({}, d); delete movie.meta; delete movie._wifeWhy; delete movie._mode;
+    const movie = Object.assign({}, d); delete movie.meta; delete movie._wifeWhy; delete movie._mode; delete movie._autoWife;
     const j = await api('save', { movie });
     const i = S.movies.findIndex(m => m.id === j.movie.id);
     if (i >= 0) S.movies[i] = j.movie; else S.movies.push(j.movie);
@@ -570,7 +579,7 @@ async function render() {
     case 'library': return viewLibrary();
     case 'movie': return viewDetail(r.arg);
     case 'add': return viewAdd();
-    case 'new': if (!S.draft || S.draft._mode !== 'new') S.draft = Object.assign(blankDraft(), { _mode: 'new' }); return viewEditor('new');
+    case 'new': if (!S.draft || S.draft._mode !== 'new') S.draft = Object.assign(blankDraft(), { _mode: 'new', _autoWife: true }); return viewEditor('new');
     case 'review':
       if (!S.draft || S.draft._mode !== 'review' || String(S.draft.tmdbId) !== r.arg) {
         S.draft = null; viewEditor('review');
@@ -579,7 +588,7 @@ async function render() {
           const sug = suggestWife(dr);
           S.draft = Object.assign(dr, { wife: sug.wife, _wifeWhy: sug.why, _mode: 'review' });
         }
-        catch (e) { toast('Lookup failed: ' + e.message); S.draft = Object.assign(blankDraft(), { tmdbId: Number(r.arg), _mode: 'review' }); }
+        catch (e) { toast('Lookup failed: ' + e.message); S.draft = Object.assign(blankDraft(), { tmdbId: Number(r.arg), _mode: 'review', _autoWife: true }); }
         if (route().name !== 'review') return;
       }
       return viewEditor('review');
@@ -622,7 +631,7 @@ app.addEventListener('click', async e => {
   }
   if (t.dataset.review) { S.navDepth++; return go('#/review/' + t.dataset.review); }
   if (t.dataset.setwife) {
-    S.draft.wife = t.dataset.setwife;
+    S.draft.wife = t.dataset.setwife; S.draft._autoWife = false;
     document.querySelectorAll('#wifeSeg button').forEach(b => b.classList.toggle('on', b.dataset.setwife === S.draft.wife));
     return;
   }
@@ -647,11 +656,6 @@ app.addEventListener('click', async e => {
     case 'saveDraft': return saveDraft(t.dataset.mode);
     case 'pickCsv': return $('#csvFile').click();
     case 'export': return exportCsv();
-    case 'backup':
-      t.disabled = true; t.textContent = 'Backing up…';
-      try { const j = await api('backupNow'); S.status = Object.assign({}, S.status, { lastBackupTime: j.backup.time, lastBackupCount: j.backup.count }); LS.set('rv_status', S.status); toast('Backup complete'); }
-      catch (err) { toast('Backup failed: ' + err.message); }
-      return render();
     case 'enrich':
       t.disabled = true; t.textContent = 'Enriching… this can take a minute';
       try {
