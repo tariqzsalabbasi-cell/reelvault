@@ -377,25 +377,16 @@ async function doSearch() {
 }
 
 function viewSettings() {
-  const st = S.status || {};
   app.innerHTML = topBar('Settings') + `<div class="cards">
     <div class="scard"><h3>Data</h3>
       <div class="status"><span>Library</span><span>${S.movies.length} titles · Google Sheets</span></div>
       <button class="btn" data-act="pickCsv">Import CSV</button>
       <button class="btn" data-act="export">Export CSV</button>
       <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" class="hidden"></div>
-    <div class="scard"><h3>Online movie lookup</h3>
-      <div class="status"><span>TMDb</span><span>${st.tmdb ? 'Configured' : 'Not configured'}</span></div>
-      <div class="status"><span>OMDb IMDb rating lookup</span><span>${st.omdb ? 'Configured' : 'Optional / not configured'}</span></div>
-      <button class="btn" data-act="enrich" id="enrichBtn">Enrich Missing Posters &amp; Links</button>
-      <div class="small">Fills in missing posters, trailers, IMDb ratings and links. It never overwrites what you've entered.</div></div>
     <div class="scard"><h3>Connection</h3>
       <div class="status"><span>Status</span><span>${cfg.url ? 'Connected' : 'Not connected'}</span></div>
-      <button class="btn" data-act="connect">${cfg.url ? 'Change connection' : 'Connect'}</button>
-      <button class="btn" data-act="refresh">${I.refresh}Refresh from Sheet</button></div>
-    <div class="scard"><h3>About &amp; attribution</h3>
-      <div class="small">Reel Vault · Personal Movie Library 2.0</div>
-      <div class="small">This product uses the TMDB API but is not endorsed or certified by TMDB.</div></div>
+      <button class="btn" data-act="connect">${cfg.url ? 'Change connection' : 'Connect'}</button></div>
+    <div class="small">This product uses the TMDB API but is not endorsed or certified by TMDB.</div>
   </div>`;
   $('#csvFile').onchange = onCsvPicked;
 }
@@ -656,16 +647,7 @@ app.addEventListener('click', async e => {
     case 'saveDraft': return saveDraft(t.dataset.mode);
     case 'pickCsv': return $('#csvFile').click();
     case 'export': return exportCsv();
-    case 'enrich':
-      t.disabled = true; t.textContent = 'Enriching… this can take a minute';
-      try {
-        const j = await api('enrich');
-        toast(`Enriched ${j.enriched} of ${j.checked}${j.failed ? `, ${j.failed} failed` : ''}${j.remaining ? ` – run again for ${j.remaining} more` : ''}`, 4500);
-        await sync(true);
-      } catch (err) { toast('Enrich failed: ' + err.message); render(); }
-      return;
     case 'connect': return connectDialog();
-    case 'refresh': await sync(); return toast('Library refreshed');
     case 'doImport': {
       const p = S.importPreview; t.disabled = true; t.textContent = 'Importing…';
       try {
