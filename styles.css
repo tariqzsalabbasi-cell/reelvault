@@ -73,6 +73,15 @@ a { color: inherit; }
 .wife.Yes { background: #1f3a2a; color: #9fe0b5; }
 .wife.Maybe { background: #3a321c; color: #f0d58a; }
 .wife.No { background: #3b1d22; color: var(--error); }
+.flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.dl { font-size: 11px; padding: 2px 7px; border-radius: 6px; margin-top: 2px; white-space: nowrap; }
+.dl.ready { background: #1f3a2a; color: #9fe0b5; }
+.dl.downloading { background: #1b2f47; color: #9cc9f5; }
+.dl.requested { background: #3a321c; color: #f0d58a; }
+.dl.none { background: var(--surface2); color: var(--muted); }
+.line .dl { font-size: 13px; padding: 3px 9px; margin: 0; }
+.dlnote { margin-top: 8px; }
+.btn.find { width: 100%; margin-top: 12px; }
 .empty { text-align: center; color: var(--muted); padding: 48px 24px; }
 
 /* fabs */

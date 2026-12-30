@@ -15,6 +15,7 @@ const I = {
   movie: '<svg viewBox="0 0 24 24"><path d="m18 4 2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V4h-4z"/></svg>',
   play: '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M3 17.2V21h3.8l11-11-3.8-3.8-11 11zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.8 3.8L20.7 7z"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>',
   refresh: '<svg viewBox="0 0 24 24"><path d="M17.6 6.4A8 8 0 1 0 19.7 14h-2.1a6 6 0 1 1-1.4-6.2L13 11h7V4l-2.4 2.4z"/></svg>',
 };
 
@@ -26,6 +27,7 @@ const LS = {
 const S = {
   movies: LS.get('rv_movies', []),
   status: LS.get('rv_status', null),
+  dl: LS.get('rv_dl', null), // what the home PC reports from Radarr
   loaded: false,
   syncing: false,
   query: '',
@@ -93,6 +95,7 @@ async function sync(silent) {
   try {
     const j = await api('list');
     S.movies = j.movies; S.status = j.status; S.loaded = true;
+    if (j.downloads) { S.dl = j.downloads; LS.set('rv_dl', S.dl); }
     save(); LS.set('rv_status', S.status);
   } catch (e) {
     S.loaded = true;
@@ -147,6 +150,36 @@ function visibleMovies() {
     matches(m, q)));
 }
 
+/* ---------- downloads ---------- */
+// ready / downloading / requested / none; null until the PC helper has reported at least once
+function dlState(m) {
+  if (!S.dl || !S.dl.at) return null;
+  const d = (m.tmdbId && S.dl.map[m.tmdbId]) || {};
+  if (d.s === 'ready') return { k: 'ready', t: 'Ready' };
+  if (d.s === 'downloading') return { k: 'downloading', t: `Downloading${d.p ? ` ${d.p}%` : ''}` };
+  if (d.r) return { k: 'requested', t: 'Requested', waiting: true };
+  if (d.s === 'wanted') return { k: 'requested', t: 'Requested', note: d.n || 'Nothing found that fits your rules yet. Radarr will keep looking' };
+  return { k: 'none', t: 'Not downloaded', note: d.n || '' };
+}
+function dlFlag(m) { const d = dlState(m); return d ? `<span class="dl ${d.k}">${d.t}</span>` : ''; }
+function dlSection(m) {
+  const d = dlState(m);
+  if (!d) return '';
+  const old = Date.now() - S.dl.at > 30 * 60000;
+  const note = d.waiting ? (old ? 'Will start when your PC is on.' : 'Your PC picks this up within a few minutes.') : d.note;
+  const can = m.tmdbId && (d.k === 'none' || (d.k === 'requested' && !d.waiting));
+  return `<div class="line"><span class="k">Download</span><span class="v">${dlFlag(m)}</span></div>
+    ${note ? `<div class="small dlnote">${esc(note)}.</div>`.replace('..', '.') : ''}
+    ${old ? `<div class="small dlnote">PC last checked in ${esc(new Date(S.dl.at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }))}.</div>` : ''}
+    ${can ? `<button class="btn find" data-act="findMovie" data-id="${esc(m.id)}">${I.download}${d.k === 'none' ? 'Find movie' : 'Search again'}</button>` : ''}`;
+}
+async function findMovie(id, btn) {
+  btn.disabled = true;
+  try { const j = await api('requestDownload', { id }); S.dl = j.downloads; LS.set('rv_dl', S.dl); toast('Requested. Your PC will search for it'); }
+  catch (e) { toast('Could not request: ' + e.message); }
+  if (route().name === 'movie') render();
+}
+
 /* ---------- views ---------- */
 function ratingPills(m, interactive) {
   const imdb = m.imdbRating !== null && m.imdbRating !== undefined
@@ -199,7 +232,7 @@ function cardHtml(m) {
     <div class="body"><div class="t">${esc(m.title)}</div><div class="meta">${esc(meta)}</div>
       ${ratingPills(m, false)}
       <div class="genres">${esc((m.genres || []).join(' · '))}</div>
-      <span class="wife ${esc(m.wife)}">With wife: ${esc(m.wife)}</span></div>
+      <div class="flags"><span class="wife ${esc(m.wife)}">With wife: ${esc(m.wife)}</span>${dlFlag(m)}</div></div>
     <button class="icon-btn check ${m.watched ? 'on' : ''}" data-watch="${esc(m.id)}" aria-label="${m.watched ? 'Mark unwatched' : 'Mark watched'}">${m.watched ? I.check : I.circle}</button>
   </div>`;
 }
@@ -214,6 +247,7 @@ function viewDetail(id) {
       <div class="info"><h2>${esc(m.title)}</h2><div class="small">${esc(m.year || 'Year —')}${m.watched ? ' · ✓ Watched' : ''}</div>
       ${ratingPills(m, true)}</div></div>
     ${line('Runtime', fmtRuntime(m.runtime))}${line('Language', m.language)}${line('Watch with Wife', m.wife)}${line('Genre', (m.genres || []).join(', '))}
+    ${dlSection(m)}
     <div class="section"><h3>Storyline</h3><p>${esc(m.storyline || 'No storyline added.')}</p></div>
     <div class="actions">
       ${m.trailer ? `<a class="btn primary wide" href="${esc(m.trailer)}" target="_blank" rel="noopener">${I.play}Trailer</a>` : ''}
@@ -607,6 +641,7 @@ app.addEventListener('click', async e => {
     }
     case 'edit': S.navDepth++; return go('#/edit/' + encodeURIComponent(t.dataset.id));
     case 'delete': return deleteMovie(t.dataset.id);
+    case 'findMovie': return findMovie(t.dataset.id, t);
     case 'doSearch': return doSearch();
     case 'manual': S.draft = null; S.navDepth++; return go('#/new');
     case 'saveDraft': return saveDraft(t.dataset.mode);

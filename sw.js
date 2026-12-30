@@ -1,7 +1,7 @@
 // Reel Vault service worker: app shell offline, posters cached as you browse.
-const SHELL = 'rv-shell-v5';
+const SHELL = 'rv-shell-v6';
 const POSTERS = 'rv-posters-v1';
-const FILES = ['./', 'index.html', 'styles.css?v=4', 'app.js?v=4', 'manifest.webmanifest',
+const FILES = ['./', 'index.html', 'styles.css?v=5', 'app.js?v=5', 'manifest.webmanifest',
   'icons/icon-192.png?v=2', 'icons/icon-512.png?v=2', 'icons/favicon.png?v=2'];
 
 self.addEventListener('install', e => {
