@@ -288,8 +288,8 @@ function suggestWife(d) {
   if (cert === 'R') return { wife: 'Maybe', why: 'Rated R, but the scenes are not listed' };
   return { wife: 'Maybe', why: meta.keywords ? 'Not sure: no details about the scenes' : 'Pick manually' };
 }
-// Why a saved movie is No or Maybe. The Sheet keeps only the pick, so the rules are run again on the movie's
-// TMDb details, which are remembered on this device for 30 days.
+// Why a saved movie is No or Maybe. The reason is in the Sheet; if it is empty, the rules are run again on the
+// movie's TMDb details, which are remembered on this device for 30 days.
 const wifeInfo = LS.get('rv_wifeinfo', {});
 const wifeLoading = {};
 const wifeInfoFresh = i => i && Date.now() - i.at < 30 * 864e5;
@@ -564,6 +564,10 @@ async function saveDraft(mode) {
   const btn = $('#saveBtn'); btn.disabled = true; btn.textContent = 'Saving…';
   try {
     const movie = Object.assign({}, d); delete movie.meta; delete movie._wifeWhy; delete movie._mode; delete movie._autoWife;
+    // keep the reason with the pick, so the movie page can show it later
+    if (mode === 'edit') { const old = byId(d.id); if (old && old.wife !== movie.wife) movie.wifeReason = 'You picked this'; }
+    else if (mode === 'review' && !d._autoWife) { const sug = suggestWife(d); movie.wifeReason = sug.wife === movie.wife ? sug.why : 'You picked this'; }
+    else { const sug = suggestWife({ storyline: movie.storyline }); movie.wifeReason = d._autoWife && sug.wife === movie.wife ? sug.why : 'You picked this'; }
     const j = await api('save', { movie });
     const i = S.movies.findIndex(m => m.id === j.movie.id);
     if (i >= 0) S.movies[i] = j.movie; else S.movies.push(j.movie);
