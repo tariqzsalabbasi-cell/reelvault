@@ -255,7 +255,7 @@ function viewDetail(id) {
       <button class="btn" data-act="edit" data-id="${esc(m.id)}">${I.edit}Edit</button>
       <button class="btn danger wide" data-act="delete" data-id="${esc(m.id)}">Remove</button>
     </div></div>`;
-  if (m.wife !== 'Yes') loadWifeReason(m);
+  if (m.wife !== 'Yes' && !m.wifeReason) loadWifeReason(m);
 }
 
 function topBar(title, right = '') {
@@ -270,26 +270,23 @@ const WIFE_RULES = {
   // plain "sex" and "blood" -> No, once harmless phrases such as "same-sex" or "blood brothers" are taken out
   sexBlood: /\b(sex|blood|bloody|bloodshed)\b/,
   harmless: /\b(same|opposite)[- ]sex\b|\bsex[- ]education\b|\bbad blood\b|\bblood[- ](brother|sister|relative|relation|tie|type|test|donation|donor)s?\b/g,
-  // slow pace -> No
+  // slow pace -> No (what is in the film decides, never its genre)
   slow: /\b(slow burn|slow-burn|slow cinema|slow paced|slow-paced|meditative|contemplative|minimalis\w*|art ?house|experimental film)\b/,
-  // feel-good -> Yes
-  feelGood: /\b(feel-?good|heartwarming|uplifting|wholesome|lighthearted|light-hearted|inspirational)\b/,
 };
 function suggestWife(d) {
   const meta = d.meta || {};
   const kw = (meta.keywords || []).concat(d.storyline && !meta.keywords ? d.storyline : []).join(' | ').toLowerCase().replace(WIFE_RULES.harmless, '');
-  const genres = (d.genres || []).map(g => String(g).toLowerCase());
   const hit = re => { const m = kw.match(re); return m && m[0]; };
   let w;
   if (meta.certification === 'NC-17') return { wife: 'No', why: 'Rated NC-17' };
   if ((w = hit(WIFE_RULES.content))) return { wife: 'No', why: `Content: ${w}` };
   if ((w = hit(WIFE_RULES.sexBlood))) return { wife: 'No', why: `Content: ${w}` };
   if ((w = hit(WIFE_RULES.slow))) return { wife: 'No', why: `Slow pace: ${w}` };
-  if (genres.includes('comedy')) return { wife: 'Yes', why: 'Comedy' };
-  if (genres.includes('family') || genres.includes('animation')) return { wife: 'Yes', why: 'Feel-good / family' };
-  if ((w = hit(WIFE_RULES.feelGood))) return { wife: 'Yes', why: `Feel-good: ${w}` };
-  if (meta.budget >= 100e6 || meta.revenue >= 400e6 || meta.voteCount >= 10000) return { wife: 'Yes', why: 'Blockbuster' };
-  return { wife: 'Maybe', why: meta.keywords ? 'Not clear from TMDb' : 'Pick manually' };
+  // nothing bad is tagged: a mild age rating is a Yes, a strong or missing one is not sure. Genre is never used.
+  const cert = String(meta.certification || '').toUpperCase();
+  if (['G', 'PG', 'PG-13'].includes(cert)) return { wife: 'Yes', why: `Rated ${cert}, no bad scenes listed` };
+  if (cert === 'R') return { wife: 'Maybe', why: 'Rated R, but the scenes are not listed' };
+  return { wife: 'Maybe', why: meta.keywords ? 'Not sure: no details about the scenes' : 'Pick manually' };
 }
 // Why a saved movie is No or Maybe. The Sheet keeps only the pick, so the rules are run again on the movie's
 // TMDb details, which are remembered on this device for 30 days.
@@ -297,7 +294,8 @@ const wifeInfo = LS.get('rv_wifeinfo', {});
 const wifeLoading = {};
 const wifeInfoFresh = i => i && Date.now() - i.at < 30 * 864e5;
 function wifeReason(m) {
-  const info = m.tmdbId ? wifeInfo[m.tmdbId] : { genres: m.genres, storyline: m.storyline };
+  if (m.wifeReason) return m.wifeReason; // written in the Sheet
+  const info = m.tmdbId ? wifeInfo[m.tmdbId] : { storyline: m.storyline };
   if (!info) return '';
   const sug = suggestWife(info);
   if (sug.wife === m.wife) return sug.why;
@@ -311,7 +309,7 @@ async function loadWifeReason(m) {
   try {
     const d = (await api('lookup', { tmdbId: id })).draft;
     const { keywords, certification, budget, revenue, voteCount } = d.meta || {};
-    wifeInfo[id] = { at: Date.now(), genres: d.genres, storyline: keywords ? '' : d.storyline,
+    wifeInfo[id] = { at: Date.now(), storyline: keywords ? '' : d.storyline,
       meta: { keywords, certification, budget, revenue, voteCount } };
     LS.set('rv_wifeinfo', wifeInfo);
   } catch (e) { failed = navigator.onLine ? 'Could not load the reason' : 'Go online to see the reason'; }
@@ -319,10 +317,10 @@ async function loadWifeReason(m) {
   const el = $('#wifeReason'), now = byId(m.id);
   if (el && now && el.dataset.id === String(m.id)) el.textContent = wifeReason(now) || failed;
 }
-// movies typed in by hand: suggest from the genres and storyline as they are filled in, until a choice is tapped
+// movies typed in by hand: suggest from the storyline as it is filled in, until a choice is tapped
 function suggestFromForm() {
   if (!S.draft || !S.draft._autoWife) return;
-  const sug = suggestWife({ genres: $('#f_genres').value.split(/[,;/|]/).map(g => g.trim()).filter(Boolean), storyline: $('#f_storyline').value });
+  const sug = suggestWife({ storyline: $('#f_storyline').value });
   S.draft.wife = sug.wife;
   document.querySelectorAll('#wifeSeg button').forEach(b => b.classList.toggle('on', b.dataset.setwife === sug.wife));
   $('#wifeWhy').textContent = sug.wife === 'Maybe' ? '' : `Suggested: ${sug.why}`;
@@ -359,7 +357,7 @@ function viewEditor(mode) {
     <label class="checkline"><input type="checkbox" id="f_watched" ${d.watched ? 'checked' : ''}>Mark this title as already watched</label>
     <button class="btn primary" id="saveBtn" data-act="saveDraft" data-mode="${mode}">${btn[mode]}</button>
   </div>`;
-  if (d._autoWife) ['#f_genres', '#f_storyline'].forEach(id => $(id).addEventListener('input', suggestFromForm));
+  if (d._autoWife) $('#f_storyline').addEventListener('input', suggestFromForm);
 }
 function val(v) { return Array.isArray(v) ? v.join(', ') : (v === null || v === undefined ? '' : v); }
 function readEditor() {
