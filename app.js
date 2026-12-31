@@ -246,7 +246,7 @@ function viewDetail(id) {
     <div class="hero">${posterHtml(m.poster)}
       <div class="info"><h2>${esc(m.title)}</h2><div class="small">${esc(m.year || 'Year —')}${m.watched ? ' · ✓ Watched' : ''}</div>
       ${ratingPills(m, true)}</div></div>
-    ${line('Runtime', fmtRuntime(m.runtime))}${line('Language', m.language)}${line('Watch with Wife', m.wife)}${line('Genre', (m.genres || []).join(', '))}
+    ${line('Runtime', fmtRuntime(m.runtime))}${line('Language', m.language)}${line('Watch with Wife', m.wife)}${m.wife === 'Yes' ? '' : `<div class="line"><span class="k">Why ${esc(m.wife)}</span><span class="v" id="wifeReason" data-id="${esc(m.id)}">${esc(wifeReason(m) || 'Checking…')}</span></div>`}${line('Genre', (m.genres || []).join(', '))}
     ${dlSection(m)}
     <div class="section"><h3>Storyline</h3><p>${esc(m.storyline || 'No storyline added.')}</p></div>
     <div class="actions">
@@ -255,6 +255,7 @@ function viewDetail(id) {
       <button class="btn" data-act="edit" data-id="${esc(m.id)}">${I.edit}Edit</button>
       <button class="btn danger wide" data-act="delete" data-id="${esc(m.id)}">Remove</button>
     </div></div>`;
+  if (m.wife !== 'Yes') loadWifeReason(m);
 }
 
 function topBar(title, right = '') {
@@ -289,6 +290,34 @@ function suggestWife(d) {
   if ((w = hit(WIFE_RULES.feelGood))) return { wife: 'Yes', why: `Feel-good: ${w}` };
   if (meta.budget >= 100e6 || meta.revenue >= 400e6 || meta.voteCount >= 10000) return { wife: 'Yes', why: 'Blockbuster' };
   return { wife: 'Maybe', why: meta.keywords ? 'Not clear from TMDb' : 'Pick manually' };
+}
+// Why a saved movie is No or Maybe. The Sheet keeps only the pick, so the rules are run again on the movie's
+// TMDb details, which are remembered on this device for 30 days.
+const wifeInfo = LS.get('rv_wifeinfo', {});
+const wifeLoading = {};
+const wifeInfoFresh = i => i && Date.now() - i.at < 30 * 864e5;
+function wifeReason(m) {
+  const info = m.tmdbId ? wifeInfo[m.tmdbId] : { genres: m.genres, storyline: m.storyline };
+  if (!info) return '';
+  const sug = suggestWife(info);
+  if (sug.wife === m.wife) return sug.why;
+  return `Not from the app's rules. They suggest ${sug.wife}${sug.wife === 'Maybe' ? '' : ` (${sug.why})`}.`;
+}
+async function loadWifeReason(m) {
+  const id = m.tmdbId;
+  if (!id || wifeInfoFresh(wifeInfo[id]) || wifeLoading[id]) return;
+  wifeLoading[id] = true;
+  let failed = '';
+  try {
+    const d = (await api('lookup', { tmdbId: id })).draft;
+    const { keywords, certification, budget, revenue, voteCount } = d.meta || {};
+    wifeInfo[id] = { at: Date.now(), genres: d.genres, storyline: keywords ? '' : d.storyline,
+      meta: { keywords, certification, budget, revenue, voteCount } };
+    LS.set('rv_wifeinfo', wifeInfo);
+  } catch (e) { failed = navigator.onLine ? 'Could not load the reason' : 'Go online to see the reason'; }
+  delete wifeLoading[id];
+  const el = $('#wifeReason'), now = byId(m.id);
+  if (el && now && el.dataset.id === String(m.id)) el.textContent = wifeReason(now) || failed;
 }
 // movies typed in by hand: suggest from the genres and storyline as they are filled in, until a choice is tapped
 function suggestFromForm() {
